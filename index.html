@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#E5EEEF"><meta name="description" content="Make space for comfort with the BeyondMeds Migraine Relief Cap. Explore soft, reusable hot and cold comfort."><title>BeyondMeds | Beyond Pills, Beyond Pain</title><link rel="icon" type="image/jpeg" href="assets/favicon.jpg"><link rel="preload" as="image" href="assets/hero-mobile/frame-001.webp" media="(max-width:700px)" fetchpriority="high"><link rel="preload" as="image" href="assets/hero-desktop/frame-001.webp" media="(width > 700px)" fetchpriority="high"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="hero.css"><link rel="stylesheet" href="vendor/lenis.css"><link rel="stylesheet" href="polish.css?v=3"><script defer src="config.js"></script><script defer src="app.js"></script><script defer src="hero-frames.js"></script><script defer src="vendor/lenis.min.js"></script><script defer src="hero.js?v=3"></script><script defer src="polish.js"></script><link rel="stylesheet" href="comfort-story.css"><script defer src="comfort-story.js?v=2"></script>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#E5EEEF"><meta name="description" content="Make space for comfort with the BeyondMeds Migraine Relief Cap. Explore soft, reusable hot and cold comfort."><title>BeyondMeds | Beyond Pills, Beyond Pain</title><link rel="icon" type="image/jpeg" href="assets/favicon.jpg"><link rel="preload" as="image" href="assets/hero-mobile/frame-001.webp" media="(max-width:700px)" fetchpriority="high"><link rel="preload" as="image" href="assets/hero-desktop/frame-001.webp" media="(width > 700px)" fetchpriority="high"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="hero.css"><link rel="stylesheet" href="vendor/lenis.css"><link rel="stylesheet" href="polish.css?v=3"><script defer src="config.js"></script><script defer src="app.js"></script><script defer src="hero-frames.js?v=2"></script><script defer src="vendor/lenis.min.js"></script><script defer src="hero.js?v=4"></script><script defer src="polish.js"></script><link rel="stylesheet" href="comfort-story.css"><script defer src="comfort-story.js?v=2"></script>
 
 <!-- TikTok Pixel Code Start -->
 <script>
@@ -99,18 +99,30 @@
 <script>
   (function () {
     var bar = document.getElementById('bmStickyBar');
-    if (!bar) return;
-    var showAfter = 300;
+    var story;
+    var frame = 0;
 
     function toggleBar() {
-      var scrolled = window.pageYOffset || document.documentElement.scrollTop;
-      var on = scrolled > showAfter;
+      frame = 0;
+      if (!story) return;
+      var on = story.getBoundingClientRect().bottom <= 0 &&
+        !document.documentElement.classList.contains('hero-loading');
       bar.classList.toggle('is-visible', on);
       document.body.classList.toggle('bm-bar-on', on);
     }
 
-    window.addEventListener('scroll', toggleBar, { passive: true });
-    toggleBar();
+    function schedule() {
+      if (!frame) frame = window.requestAnimationFrame(toggleBar);
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      story = document.querySelector('.film-story');
+      toggleBar();
+      window.addEventListener('scroll', schedule, { passive: true });
+      window.addEventListener('resize', schedule, { passive: true });
+      window.addEventListener('pageshow', schedule);
+      window.addEventListener('beyondmeds:hero-ready', schedule);
+    });
   })();
 </script><noscript><style>.site-loader{display:none}</style></noscript><div class="site-loader" aria-label="Loading BeyondMeds"><div class="loader-content"><img src="assets/beyondmeds-dark-teal.webp" alt="BeyondMeds" width="220" height="110"><span class="loader-track" aria-hidden="true"><i></i></span><p class="loader-status" aria-live="off">0%</p><button type="button" class="loader-retry" hidden>Retry</button><button type="button" class="loader-continue" hidden>Continue with still image</button></div></div><a class="skip" href="#product">Skip to product</a>
 
