@@ -4,9 +4,10 @@
   const story = document.querySelector('.film-story');
   const stage = story.querySelector('.film-stage');
   const canvas = story.querySelector('#comfort-frames');
-  const poster = story.querySelector('.film-poster');
   const loader = document.querySelector('.site-loader');
   const status = loader.querySelector('.loader-status');
+  const retry = loader.querySelector('.loader-retry');
+  const continueButton = loader.querySelector('.loader-continue');
   const main = document.querySelector('main');
   const footer = document.querySelector('footer');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
@@ -17,27 +18,31 @@
   for (const pack of packs) {
     for (const [index] of pack.entries) packFor.set(index, pack);
   }
-  const anchors = new Set([0, sources.length - 1]);
-  for (let index = 12; index < sources.length - 1; index += 12) anchors.add(index);
   const context = canvas.getContext('2d', { alpha: true });
   const downloads = new Map();
   const encoded = new Map();
   const frames = new Map();
   const decoding = new Set();
   const failures = new Set();
-  const networkLimit = 5;
+  const networkLimit = 6;
   const finishedPacks = new Set();
   const packDownloads = new Set();
-  const ahead = mobile ? 8 : 12;
-  let ready = false, painted = false, active = true;
-  let start = 0, travel = 1, heroEnd = 0, last = -1;
-  let raf = 0, lenis, direction = 1, target = 0, jump = false;
+  const openingCount = Math.min(sources.length, mobile ? 16 : 22);
+  const ahead = mobile ? 16 : 22;
+  let ready = false, active = true, still = false;
+  let start = 0, travel = 1, last = -1, target = 0, nextFrame = 0, raf = 0, lastTime = 0;
+  let loaderTimer;
 
   function measure() {
     start = story.getBoundingClientRect().top + scrollY;
     travel = Math.max(1, story.offsetHeight - stage.offsetHeight);
-    heroEnd = start + story.offsetHeight;
+    updateTarget();
     schedule();
+  }
+
+  function updateTarget() {
+    const progress = Math.max(0, Math.min(1, (scrollY - start) / travel));
+    target = Math.round(progress * (sources.length - 1));
   }
 
   function download(index, priority) {
@@ -88,7 +93,6 @@
           URL.revokeObjectURL(url);
         }
       }
-      if (location.protocol === 'file:') encoded.delete(index);
       if (wantedFrames().includes(index)) frames.set(index, frame);
       else frame.close?.();
     } catch {
@@ -128,125 +132,115 @@
     }
   }
 
+  function openingFrames() {
+    const first = Math.max(0, Math.min(target - 2, sources.length - openingCount));
+    return Array.from({ length: openingCount }, (_, offset) => first + offset);
+  }
+
   function wantedFrames() {
-    const indices = new Set([target, sources.length - 1]);
+    if (!ready) return [...new Set([...openingFrames(), sources.length - 1])];
+    const current = last < 0 ? target : last;
+    const direction = Math.sign(target - current) || 1;
+    const indices = new Set([nextFrame, current, sources.length - 1, 0]);
     for (let offset = 1; offset <= ahead; offset++) {
-      indices.add(target + offset * direction);
-      if (offset <= 4) indices.add(target - offset * direction);
+      indices.add(current + offset * direction);
+      if (offset <= 5) indices.add(current - offset * direction);
     }
-    for (const index of anchors) indices.add(index);
     return [...indices].filter(index => index >= 0 && index < sources.length);
   }
 
+  function updateLoader() {
+    if (ready) return;
+    const opening = wantedFrames();
+    const warmed = opening.filter(index => frames.has(index)).length;
+    const progress = .85 * encoded.size / sources.length + .15 * warmed / opening.length;
+    if (retry.hidden) status.textContent = `${Math.floor(progress * 100)}%`;
+    loader.style.setProperty('--loaded', progress);
+    if (encoded.size === sources.length && warmed === opening.length) {
+      draw(target);
+      reveal();
+    }
+  }
+
   function pump() {
-    if (!ready || !context || !sources.length || reduce.matches || document.hidden) return;
+    if (still || !context || !sources.length || reduce.matches) return;
     const wanted = wantedFrames();
     for (const [index, frame] of frames) {
       if (wanted.includes(index)) continue;
       frame.close?.();
       frames.delete(index);
     }
-
-    if (jump && !frames.has(target) && !encoded.has(target) && !downloads.has(target) &&
-        !failures.has(target) && downloads.size + packDownloads.size < networkLimit) {
-      download(target, 'high');
-    }
-
-    const priorityPacks = new Set();
-    for (const index of wanted) {
+    const candidates = ready
+      ? wanted
+      : new Set([...wanted, ...sources.keys()].filter(index => !packFor.has(index) || encoded.has(index)));
+    for (const index of candidates) {
       if (frames.has(index) || decoding.has(index) || failures.has(index)) continue;
       if (encoded.has(index)) {
-        if (decoding.size < 3) decode(index);
-      } else if (packFor.has(index)) {
-        priorityPacks.add(packFor.get(index));
-      } else if (!downloads.has(index) && downloads.size + packDownloads.size < networkLimit) {
+        if (wanted.includes(index) && decoding.size < 3) decode(index);
+      } else if (!packFor.has(index) && !downloads.has(index) &&
+          downloads.size + packDownloads.size < networkLimit) {
         download(index, 'high');
       }
     }
-    for (const pack of priorityPacks) {
-      if (downloads.size + packDownloads.size >= networkLimit - 1) break;
+    for (const pack of packs) {
+      if (downloads.size + packDownloads.size >= networkLimit) break;
       if (!finishedPacks.has(pack) && !packDownloads.has(pack)) downloadPack(pack, 'high');
     }
-    for (const pack of packs) {
-      if (downloads.size + packDownloads.size >= networkLimit - 1) break;
-      if (!finishedPacks.has(pack) && !packDownloads.has(pack)) downloadPack(pack, 'low');
-    }
+    updateLoader();
   }
 
-  function draw() {
-    let index = target;
-    if (!frames.has(index)) {
-      // Show the closest available frame now, then replace it when the exact frame decodes.
-      index = last;
-      for (const candidate of frames.keys()) {
-        if (index < 0 || Math.abs(candidate - target) < Math.abs(index - target)) index = candidate;
-      }
-    }
-    if (index < 0 || index === last) return;
+  function draw(index) {
+    if (index === last || !frames.has(index)) return;
     context.clearRect(0, 0, canvas.width, canvas.height);
     context.drawImage(frames.get(index), 0, 0);
     canvas.dataset.frame = String(index);
+    stage.classList.add('film-ready');
     last = index;
-    if (!painted) {
-      painted = true;
-      stage.classList.add('film-ready');
-    }
   }
 
   function schedule() {
-    if (ready && !raf && !document.hidden) raf = requestAnimationFrame(tick);
+    if (ready && !still && !reduce.matches && !raf && !document.hidden) {
+      raf = requestAnimationFrame(tick);
+    }
   }
 
   function tick(time) {
     raf = 0;
-    lenis?.raf(time);
-    if (context && sources.length && !reduce.matches) {
-      const progress = Math.max(0, Math.min(1, (scrollY - start) / travel));
-      const next = Math.round(progress * (sources.length - 1));
-      if (next !== target) {
-        direction = Math.sign(next - target);
-        jump = Math.abs(next - target) >= 12;
-      }
-      target = next;
-      if (active) draw();
-      pump();
+    updateTarget();
+    if (!active) {
+      lastTime = 0;
+      return;
     }
-    if (lenis?.isScrolling === 'smooth') schedule();
+    // Bring the frame sequence toward the scroll position without slowing the page itself.
+    const elapsed = Math.min(34, lastTime ? time - lastTime : 16.7);
+    lastTime = time;
+    const distance = target - last;
+    if (!distance) {
+      lastTime = 0;
+      return;
+    }
+    const direction = Math.sign(distance);
+    const step = Math.min(Math.abs(distance),
+      Math.max(1, Math.round(Math.min(3, Math.abs(distance) * .2) * elapsed / 16.7)));
+    const previous = last;
+    nextFrame = previous + direction * step;
+    for (let index = nextFrame; index !== previous; index -= direction) {
+      if (!frames.has(index)) continue;
+      draw(index);
+      break;
+    }
+    pump();
+    if (last !== target && (last !== previous || decoding.size)) schedule();
   }
 
-  function setupMotion() {
-    lenis?.destroy();
-    lenis = !reduce.matches && window.Lenis ? new window.Lenis({
-      autoRaf: false, lerp: .11, wheelMultiplier: 1, smoothWheel: true,
-      syncTouch: false, anchors: true, allowNestedScroll: true,
-      virtualScroll: ({ deltaY }) => scrollY >= heroEnd && scrollY + deltaY >= heroEnd
-    }) : null;
-    window.beyondMedsLenis = lenis;
-    stage.classList.toggle('film-ready', painted && !reduce.matches);
-    schedule();
-  }
-
-  async function reveal() {
-    let timeout;
-    const posterReady = poster.decode().then(() => {
-      if (!reduce.matches && context && sources.length && (poster.currentSrc || poster.src) === sources[0]) {
-        const openingFrame = document.createElement('canvas');
-        openingFrame.width = canvas.width;
-        openingFrame.height = canvas.height;
-        openingFrame.getContext('2d').drawImage(poster, 0, 0);
-        frames.set(0, openingFrame);
-        schedule();
-      }
-    }).catch(() => {});
-    await Promise.race([posterReady, new Promise(resolve => { timeout = setTimeout(resolve, 1000); })]);
-    clearTimeout(timeout);
-    if (!reduce.matches && frames.has(0)) draw();
+  function reveal() {
+    if (ready) return;
     ready = true;
+    clearTimeout(loaderTimer);
     document.documentElement.classList.remove('hero-loading');
     main.inert = false;
     footer.inert = false;
     document.querySelector('.whatsapp-float-container')?.removeAttribute('inert');
-    setupMotion();
     measure();
     loader.style.setProperty('--loaded', 1);
     status.textContent = '100%';
@@ -255,22 +249,64 @@
     setTimeout(() => loader.remove(), 700);
   }
 
+  function showLoadingOptions() {
+    if (ready) return;
+    status.textContent = 'The hero animation is taking longer to load.';
+    retry.hidden = false;
+    continueButton.hidden = false;
+  }
+
+  function startLoading() {
+    retry.hidden = true;
+    continueButton.hidden = true;
+    for (const index of failures) {
+      if (!frames.has(index)) {
+        encoded.delete(index);
+        packFor.delete(index);
+      }
+    }
+    failures.clear();
+    clearTimeout(loaderTimer);
+    loaderTimer = setTimeout(showLoadingOptions, 12000);
+    pump();
+  }
+
+  function initialize() {
+    measure();
+    if (reduce.matches || !context || !sources.length) {
+      still = true;
+      reveal();
+      return;
+    }
+    startLoading();
+  }
+
   canvas.width = mobile ? 622 : 910;
   canvas.height = mobile ? 525 : 768;
   if ('IntersectionObserver' in window) {
     new IntersectionObserver(([entry]) => {
       active = entry.isIntersecting;
-      schedule();
+      if (!active && ready && !still && !reduce.matches && entry.boundingClientRect.bottom <= 0) {
+        draw(sources.length - 1);
+      }
+      if (active) schedule();
     }, { rootMargin: '150px' }).observe(story);
   }
   addEventListener('scroll', schedule, { passive: true });
-  addEventListener('wheel', schedule, { passive: true });
-  addEventListener('touchmove', schedule, { passive: true });
-  document.addEventListener('click', event => {
-    if (event.target instanceof Element && event.target.closest('a[href^="#"], .comfort-nav button')) schedule();
-  }, true);
   addEventListener('resize', measure, { passive: true });
-  reduce.addEventListener('change', () => { if (ready) setupMotion(); });
+  retry.addEventListener('click', startLoading);
+  continueButton.addEventListener('click', () => {
+    still = true;
+    reveal();
+  });
+  reduce.addEventListener('change', () => {
+    if (reduce.matches && !ready) {
+      still = true;
+      reveal();
+    }
+    stage.classList.toggle('film-ready', last >= 0 && !reduce.matches);
+    schedule();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       cancelAnimationFrame(raf);
@@ -281,5 +317,5 @@
   main.inert = true;
   footer.inert = true;
   document.querySelector('.whatsapp-float-container')?.setAttribute('inert', '');
-  reveal();
+  initialize();
 })();

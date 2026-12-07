@@ -1,5 +1,5 @@
 /* Reference-matched hero. Styles below are scoped to the hero and its navigation. */
-.film-story{height:240svh;background:white;padding:0 2.1vw;--film-header:0px}
+.film-story{height:320svh;background:white;padding:0 2.1vw;--film-header:0px}
 .film-stage{position:sticky;top:0;height:100svh;min-height:0;overflow:hidden;isolation:isolate;background:white}
 .teal-panel{position:absolute;inset:3.4% 0 3.7%;border-radius:60px;background:radial-gradient(ellipse at 50% 80%,#e6e4cf 0%,#c8d3c6 27%,#91b7ba 59%,#527f88 100%)}
 .film-stage .header{position:absolute;top:6.4%;left:4%;right:2.3%;height:76px;padding:0;background:none;backdrop-filter:none;display:flex;gap:18px;z-index:10}
@@ -21,7 +21,7 @@
 .film-controls{position:absolute;bottom:4.4%;left:4%;right:4%;display:flex;justify-content:space-between;z-index:6;color:#164e55}
 .film-controls button{font-size:9px;letter-spacing:.12em;min-height:30px}
 .film-intro,.film-outro{display:none!important}
-@media(max-width:700px){.film-story{padding:0 12px;height:240svh}.teal-panel{inset:14px 0 22px;border-radius:30px}.film-stage .header{top:32px;left:20px;right:16px;height:48px;gap:10px}.film-stage .header #navigation{display:none}.film-stage .header .brand{left:0;top:0;transform:none}.film-stage .brand img{width:56px;height:43px}.film-stage .header-cta{height:43px;min-width:100px;width:100px;font-size:10px}.film-stage .menu-toggle{width:43px;height:43px}.hero-word{top:20%;left:0;right:0;font-size:12.6vw;transform:scaleY(1.7);letter-spacing:-.075em}.hero-word>span{width:7px;height:7px}.film-poster,#comfort-frames{width:185%;max-width:none;left:-42.5%;height:80%;bottom:0;object-fit:contain}.hero-doodle{left:10%;top:43%;width:15%;height:12%}.hero-pill{bottom:12%;font-size:12px;padding:8px 8px 8px 13px;min-width:0;gap:9px}.hero-pill span{width:32px;height:32px;font-size:25px}.discover{left:3%}.benefits{right:3%}.film-controls{bottom:4.2%;left:4%;right:4%}.film-controls button{font-size:7px}}
+@media(max-width:700px){.film-story{padding:0 12px;height:340svh}.teal-panel{inset:14px 0 22px;border-radius:30px}.film-stage .header{top:32px;left:20px;right:16px;height:48px;gap:10px}.film-stage .header #navigation{display:none}.film-stage .header .brand{left:0;top:0;transform:none}.film-stage .brand img{width:56px;height:43px}.film-stage .header-cta{height:43px;min-width:100px;width:100px;font-size:10px}.film-stage .menu-toggle{width:43px;height:43px}.hero-word{top:20%;left:0;right:0;font-size:12.6vw;transform:scaleY(1.7);letter-spacing:-.075em}.hero-word>span{width:7px;height:7px}.film-poster,#comfort-frames{width:185%;max-width:none;left:-42.5%;height:80%;bottom:0;object-fit:contain}.hero-doodle{left:10%;top:43%;width:15%;height:12%}.hero-pill{bottom:12%;font-size:12px;padding:8px 8px 8px 13px;min-width:0;gap:9px}.hero-pill span{width:32px;height:32px;font-size:25px}.discover{left:3%}.benefits{right:3%}.film-controls{bottom:4.2%;left:4%;right:4%}.film-controls button{font-size:7px}}
 @media(prefers-reduced-motion:reduce){.film-story{height:240svh}.film-stage{position:sticky;top:0}}
 /* Final reference proportions */
 .hero-word{top:15.7%;font-size:12vw}
