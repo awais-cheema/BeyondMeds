@@ -4,10 +4,9 @@
   const story = document.querySelector('.film-story');
   const stage = story.querySelector('.film-stage');
   const canvas = story.querySelector('#comfort-frames');
+  const poster = story.querySelector('.film-poster');
   const loader = document.querySelector('.site-loader');
   const status = loader.querySelector('.loader-status');
-  const retry = loader.querySelector('.loader-retry');
-  const continueButton = loader.querySelector('.loader-continue');
   const main = document.querySelector('main');
   const footer = document.querySelector('footer');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
@@ -27,11 +26,13 @@
   const networkLimit = 6;
   const finishedPacks = new Set();
   const packDownloads = new Set();
-  const openingCount = Math.min(sources.length, mobile ? 16 : 22);
+  const tileWidth = mobile ? 220 : 240;
+  const tileHeight = mobile ? 186 : 203;
+  const previewStep = 4;
   const ahead = mobile ? 16 : 22;
   let ready = false, active = true, still = false;
   let start = 0, travel = 1, last = -1, target = 0, nextFrame = 0, raf = 0, lastTime = 0;
-  let loaderTimer;
+  let preview, previewPending = true, rendered;
 
   function measure() {
     start = story.getBoundingClientRect().top + scrollY;
@@ -132,70 +133,64 @@
     }
   }
 
-  function openingFrames() {
-    const first = Math.max(0, Math.min(target - 2, sources.length - openingCount));
-    return Array.from({ length: openingCount }, (_, offset) => first + offset);
-  }
-
   function wantedFrames() {
-    if (!ready) return [...new Set([...openingFrames(), sources.length - 1])];
     const current = last < 0 ? target : last;
     const direction = Math.sign(target - current) || 1;
-    const indices = new Set([nextFrame, current, sources.length - 1, 0]);
+    const indices = new Set([nextFrame, current, 0]);
     for (let offset = 1; offset <= ahead; offset++) {
       indices.add(current + offset * direction);
       if (offset <= 5) indices.add(current - offset * direction);
     }
+    indices.add(sources.length - 1);
     return [...indices].filter(index => index >= 0 && index < sources.length);
   }
 
-  function updateLoader() {
-    if (ready) return;
-    const opening = wantedFrames();
-    const warmed = opening.filter(index => frames.has(index)).length;
-    const progress = .85 * encoded.size / sources.length + .15 * warmed / opening.length;
-    if (retry.hidden) status.textContent = `${Math.floor(progress * 100)}%`;
-    loader.style.setProperty('--loaded', progress);
-    if (encoded.size === sources.length && warmed === opening.length) {
-      draw(target);
-      reveal();
-    }
-  }
-
   function pump() {
-    if (still || !context || !sources.length || reduce.matches) return;
+    if (!ready || still || !context || !sources.length || reduce.matches || document.hidden) return;
     const wanted = wantedFrames();
+    const limit = previewPending ? 2 : networkLimit;
+    const preferred = new Set();
     for (const [index, frame] of frames) {
       if (wanted.includes(index)) continue;
       frame.close?.();
       frames.delete(index);
     }
-    const candidates = ready
-      ? wanted
-      : new Set([...wanted, ...sources.keys()].filter(index => !packFor.has(index) || encoded.has(index)));
-    for (const index of candidates) {
+    for (const index of wanted) {
       if (frames.has(index) || decoding.has(index) || failures.has(index)) continue;
       if (encoded.has(index)) {
-        if (wanted.includes(index) && decoding.size < 3) decode(index);
-      } else if (!packFor.has(index) && !downloads.has(index) &&
-          downloads.size + packDownloads.size < networkLimit) {
-        download(index, 'high');
+        if (decoding.size < 3) decode(index);
+      } else if (packFor.has(index)) {
+        preferred.add(packFor.get(index));
+      } else if (!downloads.has(index) && downloads.size + packDownloads.size < limit) {
+        download(index, previewPending ? 'low' : 'auto');
       }
     }
-    for (const pack of packs) {
-      if (downloads.size + packDownloads.size >= networkLimit) break;
-      if (!finishedPacks.has(pack) && !packDownloads.has(pack)) downloadPack(pack, 'high');
+    for (const pack of [...preferred, ...packs]) {
+      if (downloads.size + packDownloads.size >= limit) break;
+      if (!finishedPacks.has(pack) && !packDownloads.has(pack)) downloadPack(pack, 'low');
     }
-    updateLoader();
   }
 
   function draw(index) {
-    if (index === last || !frames.has(index)) return;
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(frames.get(index), 0, 0);
+    const frame = frames.get(index);
+    if (!frame && !preview) return false;
+    const end = sources.length - 1;
+    const tile = index === end ? Math.ceil(end / previewStep) : Math.round(index / previewStep);
+    const current = frame || tile;
+    if (current !== rendered) {
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      if (frame) {
+        context.drawImage(frame, 0, 0);
+      } else {
+        context.drawImage(preview, tile % 7 * tileWidth, Math.floor(tile / 7) * tileHeight,
+          tileWidth, tileHeight, 0, 0, canvas.width, canvas.height);
+      }
+      rendered = current;
+    }
     canvas.dataset.frame = String(index);
     stage.classList.add('film-ready');
     last = index;
+    return true;
   }
 
   function schedule() {
@@ -214,9 +209,16 @@
     // Bring the frame sequence toward the scroll position without slowing the page itself.
     const elapsed = Math.min(34, lastTime ? time - lastTime : 16.7);
     lastTime = time;
+    if (last < 0) {
+      draw(target);
+      if (last < 0) draw(0);
+    }
     const distance = target - last;
-    if (!distance) {
+    if (!distance || last < 0) {
+      if (!distance) draw(target);
       lastTime = 0;
+      nextFrame = target;
+      pump();
       return;
     }
     const direction = Math.sign(distance);
@@ -225,9 +227,7 @@
     const previous = last;
     nextFrame = previous + direction * step;
     for (let index = nextFrame; index !== previous; index -= direction) {
-      if (!frames.has(index)) continue;
-      draw(index);
-      break;
+      if (draw(index)) break;
     }
     pump();
     if (last !== target && (last !== previous || decoding.size)) schedule();
@@ -236,12 +236,13 @@
   function reveal() {
     if (ready) return;
     ready = true;
-    clearTimeout(loaderTimer);
     document.documentElement.classList.remove('hero-loading');
     main.inert = false;
     footer.inert = false;
     document.querySelector('.whatsapp-float-container')?.removeAttribute('inert');
     measure();
+    nextFrame = target;
+    pump();
     loader.style.setProperty('--loaded', 1);
     status.textContent = '100%';
     loader.classList.add('is-ready');
@@ -249,36 +250,56 @@
     setTimeout(() => loader.remove(), 700);
   }
 
-  function showLoadingOptions() {
-    if (ready) return;
-    status.textContent = 'The hero animation is taking longer to load.';
-    retry.hidden = false;
-    continueButton.hidden = false;
-  }
-
-  function startLoading() {
-    retry.hidden = true;
-    continueButton.hidden = true;
-    for (const index of failures) {
-      if (!frames.has(index)) {
-        encoded.delete(index);
-        packFor.delete(index);
-      }
-    }
-    failures.clear();
-    clearTimeout(loaderTimer);
-    loaderTimer = setTimeout(showLoadingOptions, 12000);
-    pump();
-  }
-
-  function initialize() {
+  async function initialize() {
     measure();
     if (reduce.matches || !context || !sources.length) {
       still = true;
       reveal();
       return;
     }
-    startLoading();
+
+    poster.decode().then(() => {
+      if (still || reduce.matches || (poster.currentSrc || poster.src) !== sources[0]) return;
+      const opening = document.createElement('canvas');
+      opening.width = canvas.width;
+      opening.height = canvas.height;
+      opening.getContext('2d').drawImage(poster, 0, 0);
+      frames.set(0, opening);
+      if (!ready) {
+        loader.style.setProperty('--loaded', .45);
+        status.textContent = '45%';
+      }
+      schedule();
+    }).catch(() => {});
+
+    const image = new Image();
+    image.fetchPriority = 'high';
+    image.src = new URL('scroll-preview.webp', sources[0]).href;
+    let requestTimeout;
+    const previewReady = Promise.race([
+      image.decode().then(() => { preview = image; }),
+      new Promise((_, reject) => {
+        requestTimeout = setTimeout(() => {
+          image.removeAttribute('src');
+          reject(new Error('Hero preview timed out'));
+        }, 9000);
+      })
+    ]).catch(() => {}).finally(() => {
+      clearTimeout(requestTimeout);
+      previewPending = false;
+      if (ready) {
+        pump();
+        schedule();
+      }
+    });
+    let loaderTimeout;
+    await Promise.race([
+      previewReady,
+      new Promise(resolve => { loaderTimeout = setTimeout(resolve, 2200); })
+    ]);
+    clearTimeout(loaderTimeout);
+    if (!still && !reduce.matches) draw(target);
+    reveal();
   }
 
   canvas.width = mobile ? 622 : 910;
@@ -294,11 +315,6 @@
   }
   addEventListener('scroll', schedule, { passive: true });
   addEventListener('resize', measure, { passive: true });
-  retry.addEventListener('click', startLoading);
-  continueButton.addEventListener('click', () => {
-    still = true;
-    reveal();
-  });
   reduce.addEventListener('change', () => {
     if (reduce.matches && !ready) {
       still = true;
@@ -311,7 +327,10 @@
     if (document.hidden) {
       cancelAnimationFrame(raf);
       raf = 0;
-    } else schedule();
+    } else {
+      pump();
+      schedule();
+    }
   });
   document.documentElement.classList.add('hero-loading');
   main.inert = true;
